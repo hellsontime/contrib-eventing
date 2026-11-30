@@ -12,8 +12,9 @@ Provider publishing ([#14](https://github.com/platform-mesh/contrib-eventing/iss
 moved here from milestone 4 and is part of the epic's definition of done
 ([backlog#323](https://github.com/platform-mesh/backlog/issues/323)): a
 provider can publish its own event, provider documentation. Together with
-milestone 5, the first consumer confirming the contract and the agreed RFC,
-it closes the epic.
+milestone 5 and the first consumer confirming the contract, it closes the
+epic. The RFC the epic also lists is left out while eventing is in contrib;
+it is written when eventing moves to core.
 
 Four parts, in this order:
 
@@ -233,9 +234,6 @@ Moved here from milestone 4
 - **Docs.** Architecture (tenancy section rewritten), contract, provider
   guide, subscribing guide for orgs, accounts and providers (with C and D),
   roadmap.
-- **RFC** in `platform-mesh/architecture`, written from the ADRs, the contract
-  and the architecture doc: provider publishing, tenancy and who may
-  subscribe are part of what it agrees. Agreed before part A is released.
 - **First consumer** confirms the contract for provider events on the
   released module.
 - **Releases.** One after part A; B, C and D each get a release if the
@@ -349,8 +347,6 @@ Moved here from milestone 4
    wrong Trigger filter, and forged or changed labels were dropped. Open:
    several guard replicas, slow sinks behind the guard, a multi-node cluster.
 4. Part C, then decision 6 and part D.
-
-The RFC goes alongside 1; it has to be agreed before part A is announced.
 
 Not in this milestone: the first consumer's events (milestone 5), subscriptions
 for child accounts, kcp resource events, an inbound data-deletion event,
