@@ -84,8 +84,10 @@ Each with the options and what we propose.
    and stores more personal data in Keycloak. The types
    `io.platform-mesh.iam.user.created.v1alpha1` and
    `io.platform-mesh.iam.user.deleted.v1alpha1` carry the fields the fork
-   sends (`user.id`, email and names on created), so the `User` CRD later
-   fills the same events and subscribers don't notice the switch.
+   sends (`user.id`, email and names on created). Both are per org, like in
+   the fork, and that meaning is part of the contract: the `User` CRD source
+   later has to send them per org too, otherwise the switch changes what
+   subscribers get.
 2. **Continuous programs.**
    - a) An account under a fixed parent, for example `continuous-programs`.
      Membership events already fire for it. No code.
@@ -116,15 +118,23 @@ Each with the options and what we propose.
    pending invites. Here the OpenFGA tuple exists from the invite on, so the
    first login is the matching trigger. Under the `sub` claim invited members
    are stored under their email, so the first-login list doesn't find them by
-   the Keycloak id. That is documented as a known limit.
+   the Keycloak id. That is documented as a known limit; the chart default
+   `email` claim avoids it. Once Keycloak's event retention has dropped a
+   user's logins, their next login counts as a first one again and sends one
+   extra member list, which is harmless.
 5. **Meaning of user created and deleted, and personal data.**
    - created: the user got their first role in this org, usually through an
      invite. A user in two orgs gets two `created` events.
    - deleted: the user lost their last role in this org. It is not a request
      to purge their data everywhere, since they may still be in other orgs.
+   - Both follow the changelog in order, so each first or last role is
+     exactly one event. Its id comes from the changelog entry, so a replay
+     after a restart sends the same id. Delivery is at least once like for
+     every event, subscribers dedupe by id.
    - Email and names are only on logins, member lists and created, never on
      `granted` or `revoked`. Subscribers that store them are responsible for
-     deleting them.
+     deleting them. No event tells them when, since Platform Mesh has no
+     user deletion yet. That is a known gap.
 
 ## Without Keycloak
 
@@ -133,7 +143,9 @@ from Keycloak and only exist with the bundled Keycloak. All of it stays in the
 optional Keycloak parts of this module, with no Keycloak changes in Platform
 Mesh itself. With another OIDC provider subscribers get membership events,
 snapshots and user created and deleted, with emails under the `email` claim
-but without names. That is documented as a known limit.
+but without names. That is documented as a known limit. The first-login list
+is the only place where the OpenFGA adapter reads Keycloak; without Keycloak
+that part is off and the adapter runs as before.
 
 ## Order
 
