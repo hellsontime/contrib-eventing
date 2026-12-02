@@ -494,8 +494,11 @@ func (a *Adapter) publishFirstLogins(ctx context.Context, org string, st *orgSta
 		seen := map[string]bool{}
 		for _, t := range tuples {
 			m, ok := parseMembership(t)
+			if !ok || m.user != l.UserID {
+				continue
+			}
 			id := contract.AccountID(m.cluster, m.account)
-			if !ok || m.user != l.UserID || seen[id] {
+			if seen[id] {
 				continue
 			}
 			seen[id] = true
