@@ -1,16 +1,15 @@
-# STOPGAP until platform-mesh/platform-mesh#578.
+# Local setup of the optional Keycloak part (README, logins and names).
 #
 # The Keycloak adapter and the OpenFGA adapter read login events and user names
 # from Keycloak with a client of the master realm that has only the roles
-# view-events and view-users on the org realms, never admin. Platform Mesh will
-# create that client and switch on the event store itself (#578). Until then
-# this step does the same, as the Keycloak admin:
+# view-events and view-users on the org realms, never admin. Platform Mesh
+# doesn't set that up, so this step does it as the Keycloak admin:
 #   - the master client contrib-eventing-keycloak-reader with a service account
 #   - view-events and view-users on the management client of every org realm
 #   - the event store of every org realm, storing LOGIN only
 #
-# Orgs created after this ran are not covered until #578 lands; running
-# ./hack/install.sh again covers them. What was changed is recorded in the
+# Orgs created after this ran are not covered; running ./hack/install.sh again
+# covers them. What was changed is recorded in the
 # ConfigMap eventing-keycloak-reader-stopgap, so uninstall.sh can undo exactly that.
 
 KEYCLOAK_READER=contrib-eventing-keycloak-reader
