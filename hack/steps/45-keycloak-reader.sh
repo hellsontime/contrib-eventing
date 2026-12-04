@@ -17,25 +17,13 @@ KEYCLOAK_READER=contrib-eventing-keycloak-reader
 # lost if the adapter is down that long.
 KEYCLOAK_EVENTS_RETENTION=${KEYCLOAK_EVENTS_RETENTION:-604800}
 
-# Once security-operator manages the reader client (platform-mesh#606,
-# --idp-events-reader-client), it also owns the client, its roles and the event
-# store, and this step must not touch them. The flag is on the
-# security-operator-system Deployment; every security-operator Deployment is
-# checked, so a move of the flag doesn't matter.
-if kind_kubectl -n platform-mesh-system get deploy -o json |
-  jq -e '[.items[] | select(.metadata.name | startswith("security-operator")) | .spec.template.spec.containers[].args // [] | .[] |
-    select(startswith("--idp-events-reader-client="))] | length > 0' >/dev/null; then
-  log "security-operator manages the Keycloak reader client, skipping the stopgap"
-  return 0
-fi
-
-log "Setting up the Keycloak reader client (stopgap until platform-mesh#578)"
+log "Setting up the Keycloak reader client"
 
 reader_uuid=$(keycloak GET "/admin/realms/master/clients?clientId=$KEYCLOAK_READER" | jq -r '.[0].id // empty')
 if [[ -z $reader_uuid ]]; then
   # No realm roles are assigned. The service account only gets what is mapped below.
   keycloak POST /admin/realms/master/clients -o /dev/null -d "$(jq -nc --arg id "$KEYCLOAK_READER" '{
-    clientId: $id, name: "contrib-eventing reader (read-only stopgap, see platform-mesh#578)",
+    clientId: $id, name: "contrib-eventing reader (read-only)",
     publicClient: false, serviceAccountsEnabled: true, standardFlowEnabled: false,
     directAccessGrantsEnabled: false, clientAuthenticatorType: "client-secret"}')"
   reader_uuid=$(keycloak GET "/admin/realms/master/clients?clientId=$KEYCLOAK_READER" | jq -r '.[0].id')
