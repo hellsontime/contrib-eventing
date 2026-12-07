@@ -174,10 +174,12 @@ everything. CI runs the same on a released Platform Mesh
 
 ## Releases
 
-A `v<version>` tag publishes the image `ghcr.io/platform-mesh/contrib-eventing`,
-the chart `oci://ghcr.io/platform-mesh/contrib-eventing/charts/eventing` and
-the OCM component `github.com/platform-mesh/contrib-eventing` in
-`ghcr.io/platform-mesh`, all with the version without the `v`.
+To release, run the `release` workflow on `main` with the version (Actions,
+Run workflow); the publisher app pushes the tag `v<version>`. The tag publishes
+the image `ghcr.io/platform-mesh/contrib-eventing`, the chart
+`oci://ghcr.io/platform-mesh/contrib-eventing/charts/eventing` and the OCM
+component `github.com/platform-mesh/contrib-eventing` in `ghcr.io/platform-mesh`,
+all with the version without the `v`.
 
 ## Background
 
