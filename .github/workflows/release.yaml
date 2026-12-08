@@ -1,16 +1,34 @@
 name: release
 
 # A v<semver> tag publishes the image, the chart and the OCM component, all
-# with the tag's version without the v.
+# with the tag's version without the v. Started by hand, the publisher app
+# pushes the tag, since only release managers may push v* tags themselves.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release (e.g. 0.1.0 or 0.1.0-rc.1), tagged on the latest commit of the selected branch.
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
+  tag:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    uses: platform-mesh/.github/.github/workflows/job-tag-version.yml@e3d595b1be2ddc3a440dbe1591677e82e75d69e5
+    permissions:
+      contents: read
+    with:
+      version: ${{ inputs.version }}
+    secrets:
+      PM_PUBLISHER_PRIVATE_KEY: ${{ secrets.PM_PUBLISHER_PRIVATE_KEY }}
+
   image:
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
