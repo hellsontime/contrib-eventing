@@ -112,15 +112,18 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           owner=${GITHUB_REPOSITORY_OWNER,,}
-          cat >"$HOME/.ocmconfig" <<YAML
-          type: generic.config.ocm.software/v1
-          configurations:
-            - type: credentials.config.ocm.software
-              consumers:
-                - identity: {type: OCIRegistry, scheme: https, hostname: ghcr.io, pathprefix: $owner}
-                  credentials:
-                    - type: Credentials
-                      properties: {username: $GITHUB_ACTOR, password: $GITHUB_TOKEN}
-          YAML
+          # JSON, which is YAML, so the values are quoted whatever they hold: a
+          # release the publisher app starts runs as platform-mesh-publisher[bot],
+          # and a bare [ breaks a YAML flow mapping.
+          jq -n --arg owner "$owner" --arg user "$GITHUB_ACTOR" --arg password "$GITHUB_TOKEN" '{
+            type: "generic.config.ocm.software/v1",
+            configurations: [{
+              type: "credentials.config.ocm.software",
+              consumers: [{
+                identity: {type: "OCIRegistry", scheme: "https", hostname: "ghcr.io", pathprefix: $owner},
+                credentials: [{type: "Credentials", properties: {username: $user, password: $password}}]
+              }]
+            }]
+          }' >"$HOME/.ocmconfig"
           hack/ocm-component.sh "$version" "ghcr.io/$owner/contrib-eventing:$version@$IMAGE_DIGEST" ctf
           ocm transfer ctf --overwrite ctf "ghcr.io/$owner"
