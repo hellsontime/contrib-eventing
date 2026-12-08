@@ -102,8 +102,9 @@ jobs:
         run: |
           curl -sSfL -o ocm.tgz "https://github.com/open-component-model/ocm/releases/download/v$OCM_VERSION/ocm-$OCM_VERSION-linux-amd64.tar.gz"
           echo "$OCM_SHA256  ocm.tgz" | sha256sum -c
-          tar -xzf ocm.tgz ocm
-          sudo install -m 0755 ocm /usr/local/bin/ocm
+          # Not into the checkout, which has an ocm directory.
+          tar -xzf ocm.tgz -C "$RUNNER_TEMP" ocm
+          sudo install -m 0755 "$RUNNER_TEMP/ocm" /usr/local/bin/ocm
       - name: Push the component
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
