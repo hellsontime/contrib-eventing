@@ -262,6 +262,9 @@ Attributes are as for login events; `time` is when the role changed.
 - **Org deletion** produces no events.
 - **Nothing from before eventing was installed.** Older changes are not replayed. Orgs created later are covered from their first change.
 - **Account creation** shows up as an owner grant for the creator.
+- **Transformed events.** A Subscription with a transform delivers events in
+  its subscriber's format, which this contract doesn't cover. Eventing keeps
+  their `id`, so duplicates can still be dropped by it.
 
 ## Open questions
 
