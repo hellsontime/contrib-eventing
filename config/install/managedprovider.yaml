@@ -21,7 +21,7 @@ spec:
         name: eventing
         registry: ghcr.io/platform-mesh
         component: github.com/platform-mesh/contrib-eventing
-        version: 0.1.1
+        version: 0.1.2
         values:
           httpRoute:
             # Required: the PlatformMesh's spec.exposure.baseDomain.
