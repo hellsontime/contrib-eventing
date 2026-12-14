@@ -44,8 +44,7 @@ type Declaration struct {
 	ServiceAccounts []string
 	APIExport       string
 	Types           []string
-	// Created is when the EventPublisher was created. Of the declarations of
-	// a type nobody has claimed, the oldest gets it (see Declarers).
+	// Created is when the EventPublisher was created.
 	Created time.Time
 }
 
@@ -160,7 +159,8 @@ type Declarer struct {
 
 // Declarers returns the EventPublishers that declare the type, oldest first,
 // ties broken by cluster/name. Who owns a type is recorded in its
-// EventTypeClaim; the declarers decide who gets a type nobody has claimed.
+// EventTypeClaim; the declarers tell whether a type nobody has claimed yet is
+// contested, and which declarations conflict with a claim.
 func (s *Store) Declarers(typ string) []Declarer {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

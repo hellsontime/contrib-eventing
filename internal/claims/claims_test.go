@@ -23,6 +23,7 @@ import (
 	toolscache "k8s.io/client-go/tools/cache"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 type fakeDecls map[string][]declarations.Declarer // by type, oldest first
@@ -43,8 +44,36 @@ func newKeeper(t *testing.T, decls fakeDecls, providers fakeProviders, objs ...c
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, v1alpha1.AddToScheme(s))
-	c := fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithStatusSubresource(&v1alpha1.EventTypeClaim{}).Build()
-	return &Keeper{Client: c, Declarations: decls, Providers: providers, Resync: time.Minute, Log: testlogger.New().HideLogOutput().Logger}
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithStatusSubresource(&v1alpha1.EventTypeClaim{}).
+		WithInterceptorFuncs(interceptor.Funcs{Get: func(ctx context.Context, c ctrlruntimeclient.WithWatch, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
+			gets++
+			return c.Get(ctx, key, obj, opts...)
+		}}).Build()
+	cache := &Index{synced: func() bool { return true }}
+	for _, o := range objs {
+		cache.set(o)
+	}
+	return &Keeper{Client: c, Claims: cache, Declarations: decls, Providers: providers, Resync: time.Minute, Log: testlogger.New().HideLogOutput().Logger}
+}
+
+// gets counts the Gets of the fake clients.
+var gets int
+
+// setOwner changes the owner as an operator would, and the cache sees it.
+func setOwner(t *testing.T, k *Keeper, typ, owner string) {
+	t.Helper()
+	c := &v1alpha1.EventTypeClaim{}
+	require.NoError(t, k.Client.Get(context.Background(), ctrlruntimeclient.ObjectKey{Name: typ}, c))
+	c.Spec.Owner = owner
+	require.NoError(t, k.Client.Update(context.Background(), c))
+	k.Claims.set(c)
+}
+
+// forget deletes the claim, and the cache sees it.
+func forget(t *testing.T, k *Keeper, typ string) {
+	t.Helper()
+	require.NoError(t, k.Client.Delete(context.Background(), claim(typ, "")))
+	k.Claims.delete(claim(typ, ""))
 }
 
 func claim(typ, owner string) *v1alpha1.EventTypeClaim {
@@ -98,9 +127,7 @@ func TestClaim(t *testing.T) {
 	assert.Equal(t, "old", owner)
 
 	// An operator assigns the contested type.
-	require.NoError(t, k.Client.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "io.a.ping"}, c))
-	c.Spec.Owner = "old"
-	require.NoError(t, k.Client.Update(ctx, c))
+	setOwner(t, k, "io.a.ping", "old")
 	typ, _, err = k.Claim(ctx, "old", []string{"io.a.ping"})
 	require.NoError(t, err)
 	assert.Empty(t, typ)
@@ -131,10 +158,7 @@ func TestClaimSurvivesReplacement(t *testing.T) {
 	assert.Equal(t, "owner", owner)
 
 	// An operator releases the type: nobody gets it until one is assigned.
-	c := &v1alpha1.EventTypeClaim{}
-	require.NoError(t, k.Client.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "io.a.ping"}, c))
-	c.Spec.Owner = ""
-	require.NoError(t, k.Client.Update(ctx, c))
+	setOwner(t, k, "io.a.ping", "")
 	for _, cl := range []string{"owner", "squatter"} {
 		typ, owner, err = k.Claim(ctx, cl, []string{"io.a.ping"})
 		require.NoError(t, err)
@@ -143,19 +167,45 @@ func TestClaimSurvivesReplacement(t *testing.T) {
 	}
 
 	// Deleting the claim forgets the type: still contested, so again no owner.
-	require.NoError(t, k.Client.Delete(ctx, claim("io.a.ping", "")))
+	forget(t, k, "io.a.ping")
 	typ, _, err = k.Claim(ctx, "squatter", []string{"io.a.ping"})
 	require.NoError(t, err)
 	assert.Equal(t, "io.a.ping", typ)
 	assert.Empty(t, ownerOf(t, k, "io.a.ping"))
 
 	// Once the squatter is gone, a deleted claim goes to the only declarer.
-	require.NoError(t, k.Client.Delete(ctx, claim("io.a.ping", "")))
+	forget(t, k, "io.a.ping")
 	decls["io.a.ping"] = []declarations.Declarer{at("owner", "v2", 300)}
 	typ, _, err = k.Claim(ctx, "owner", []string{"io.a.ping"})
 	require.NoError(t, err)
 	assert.Empty(t, typ)
 	assert.Equal(t, "owner", ownerOf(t, k, "io.a.ping"))
+}
+
+// A declaration of claimed types costs no request, and a claim the cache
+// hasn't seen yet still decides.
+func TestClaimReadsTheCache(t *testing.T) {
+	ctx := context.Background()
+	decls := fakeDecls{"io.a.ping": {at("owner", "pub", 100)}, "io.a.pong": {at("owner", "pub", 100)}}
+	k := newKeeper(t, decls, fakeProviders{"owner", "other"}, claim("io.a.ping", "owner"))
+	gets = 0
+	for range 3 {
+		typ, _, err := k.Claim(ctx, "owner", []string{"io.a.ping"})
+		require.NoError(t, err)
+		require.Empty(t, typ)
+	}
+	assert.Zero(t, gets, "no Get for a claimed type")
+
+	// Someone claimed io.a.pong for another workspace a moment ago.
+	require.NoError(t, k.Client.Create(ctx, claim("io.a.pong", "other")))
+	typ, owner, err := k.Claim(ctx, "owner", []string{"io.a.pong"})
+	require.NoError(t, err)
+	assert.Equal(t, "io.a.pong", typ)
+	assert.Equal(t, "other", owner)
+	gets = 0
+	_, _, err = k.Claim(ctx, "owner", []string{"io.a.pong"})
+	require.NoError(t, err)
+	assert.Zero(t, gets, "the cache knows it now")
 }
 
 func TestSync(t *testing.T) {

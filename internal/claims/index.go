@@ -20,7 +20,8 @@ import (
 	toolscache "k8s.io/client-go/tools/cache"
 )
 
-// Index keeps the claims in memory, for the ingress, which only reads them.
+// Index keeps the owners of the claims in memory, for the ingress and the
+// Keeper.
 // Its zero value has no claims and has not synced.
 type Index struct {
 	mu     sync.RWMutex
