@@ -51,8 +51,8 @@ func startPublisher(ctx context.Context, cfg config.SubscriptionControllerConfig
 		log.Fatal().Err(err).Msg("unable to watch the core export")
 	}
 
-	// All declarations, to decide who gets a type nobody has claimed, and to
-	// show the conflicts in the claims.
+	// All declarations, to tell whether a type nobody has claimed yet is
+	// contested, and to show the conflicts in the claims.
 	decls := &declarations.Store{Config: kcpCfg, EndpointSlice: cfg.ProvidersEndpointSlice, Log: log}
 	if err := decls.Start(ctx); err != nil {
 		log.Fatal().Err(err).Msg("unable to watch EventPublishers")
@@ -63,7 +63,11 @@ func startPublisher(ctx context.Context, cfg config.SubscriptionControllerConfig
 	if err != nil {
 		log.Fatal().Err(err).Msg("unable to create kcp client")
 	}
-	keeper := &claims.Keeper{Client: kcpClient, Declarations: decls, Providers: index, Resync: 30 * time.Second, Log: log}
+	owners := &claims.Index{}
+	if err := owners.Start(ctx, kcpCfg); err != nil {
+		log.Fatal().Err(err).Msg("unable to watch EventTypeClaims")
+	}
+	keeper := &claims.Keeper{Client: kcpClient, Claims: owners, Declarations: decls, Providers: index, Resync: 30 * time.Second, Log: log}
 
 	provider, err := apiexport.New(kcpCfg, cfg.ProvidersEndpointSlice, apiexport.Options{Scheme: scheme})
 	if err != nil {

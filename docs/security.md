@@ -280,7 +280,7 @@ No. The reserved prefix is refused, and `source` is always `platform-mesh.io/pro
 It can't add types: `spec.types` can't change, so new types need a new EventPublisher, which goes through the same checks. It can change `serviceAccounts`, but the ingress ignores the declaration until the controller has accepted the new version. ServiceAccounts in shared namespaces are always refused.
 
 **Can a provider reserve a type name that another provider will need later?**
-Yes. The first declaration wins. Providers should name types under their own domain, such as `io.example.…`. A dispute is for the platform operator to resolve.
+Yes. The first declaration wins, and if two providers declare a new type before it is claimed, neither gets it until the platform operator decides. Providers should name types under their own domain, such as `io.example.…`. A dispute is for the platform operator to resolve, in the type's claim.
 
 **Can someone learn about other providers from the ingress' answers?**
 Very little. An unknown publisher, a wrong ServiceAccount and a refused namespace all give the same 403. The answer for a type does say that it belongs to another provider.

@@ -48,7 +48,10 @@ type Providers interface {
 // owner and never deletes a claim.
 type Keeper struct {
 	// Client is a client for eventing's workspace.
-	Client       ctrlruntimeclient.Client
+	Client ctrlruntimeclient.Client
+	// Claims are the claims as the Keeper last saw them. Claim reads them
+	// here, so a reconcile costs no request for a type that has a claim.
+	Claims       *Index
 	Declarations Declarations
 	Providers    Providers
 	// Resync is how often the status of the claims is rewritten.
@@ -58,7 +61,7 @@ type Keeper struct {
 
 // HasSynced reports whether the Keeper knows enough to decide who gets a type.
 func (k *Keeper) HasSynced() bool {
-	return k.Declarations.HasSynced() && k.Providers.HasSynced()
+	return k.Claims.HasSynced() && k.Declarations.HasSynced() && k.Providers.HasSynced()
 }
 
 // Claim returns the first of types that cluster may not have, with its
@@ -68,71 +71,61 @@ func (k *Keeper) HasSynced() bool {
 // owner, which a platform operator has to assign. A declaration that is turned
 // away for an uncontested type claims nothing, but contested types get their
 // claim either way, so the operator sees them.
+//
+// Claim reads the claims from the cache. It only sends requests to create a
+// claim, so declarations whose types are claimed cost nothing.
 func (k *Keeper) Claim(ctx context.Context, cluster string, types []string) (typ, owner string, err error) {
-	var unclaimed, contested []string
+	var unclaimed []string
 	for _, t := range types {
-		c := &v1alpha1.EventTypeClaim{}
-		err := k.Client.Get(ctx, ctrlruntimeclient.ObjectKey{Name: t}, c)
+		o, ok := k.Claims.Owner(t)
+		if !ok && k.declaredElsewhere(t, cluster) {
+			if o, err = k.create(ctx, t, ""); err != nil {
+				return "", "", err
+			}
+			ok = true
+		}
 		switch {
-		case err == nil:
-			if c.Spec.Owner != cluster && typ == "" {
-				typ, owner = t, c.Spec.Owner
-			}
-		case apierrors.IsNotFound(err):
-			if k.declaredElsewhere(t, cluster) {
-				contested = append(contested, t)
-				if typ == "" {
-					typ, owner = t, ""
-				}
-				continue
-			}
+		case !ok:
 			unclaimed = append(unclaimed, t)
-		default:
-			return "", "", fmt.Errorf("get EventTypeClaim %s: %w", t, err)
-		}
-	}
-	for _, t := range contested {
-		err := k.create(ctx, t, "")
-		if apierrors.IsAlreadyExists(err) {
-			// Another declaration got there first; its claim decides.
-			return k.Claim(ctx, cluster, types)
-		}
-		if err != nil {
-			return "", "", err
+		case o != cluster && typ == "":
+			typ, owner = t, o
 		}
 	}
 	if typ != "" {
 		return typ, owner, nil
 	}
 	for _, t := range unclaimed {
-		err := k.create(ctx, t, cluster)
-		if apierrors.IsAlreadyExists(err) {
-			// Another declaration got there first.
-			c := &v1alpha1.EventTypeClaim{}
-			if err := k.Client.Get(ctx, ctrlruntimeclient.ObjectKey{Name: t}, c); err != nil {
-				return "", "", fmt.Errorf("get EventTypeClaim %s: %w", t, err)
-			}
-			if c.Spec.Owner != cluster {
-				return t, c.Spec.Owner, nil
-			}
-			continue
-		}
+		o, err := k.create(ctx, t, cluster)
 		if err != nil {
 			return "", "", err
+		}
+		if o != cluster {
+			return t, o, nil
 		}
 	}
 	return "", "", nil
 }
 
-// create makes the claim of typ for owner, empty for none.
-func (k *Keeper) create(ctx context.Context, typ, owner string) error {
+// create makes the claim of typ for owner, empty for none, and returns the
+// owner the claim has: another one if a claim was there before the cache saw
+// it.
+func (k *Keeper) create(ctx context.Context, typ, owner string) (string, error) {
 	c := &v1alpha1.EventTypeClaim{ObjectMeta: metav1.ObjectMeta{Name: typ}, Spec: v1alpha1.EventTypeClaimSpec{Owner: owner}}
-	if err := k.Client.Create(ctx, c); err != nil {
-		if apierrors.IsAlreadyExists(err) {
-			return err
+	err := k.Client.Create(ctx, c)
+	if apierrors.IsAlreadyExists(err) {
+		// Made a moment ago, by this or another declaration, and not yet in
+		// the cache: the claim decides.
+		if err := k.Client.Get(ctx, ctrlruntimeclient.ObjectKey{Name: typ}, c); err != nil {
+			return "", fmt.Errorf("get EventTypeClaim %s: %w", typ, err)
 		}
-		return fmt.Errorf("create EventTypeClaim %s: %w", typ, err)
+		k.Claims.set(c)
+		return c.Spec.Owner, nil
 	}
+	if err != nil {
+		return "", fmt.Errorf("create EventTypeClaim %s: %w", typ, err)
+	}
+	// So the next declaration of the type sees it before the watch does.
+	k.Claims.set(c)
 	if owner == "" {
 		k.Log.Info().Str("type", typ).Msg("event type is declared by more than one provider workspace; it needs an owner")
 	} else {
@@ -143,7 +136,7 @@ func (k *Keeper) create(ctx context.Context, typ, owner string) error {
 	if err := k.Client.Status().Update(ctx, c); err != nil {
 		k.Log.Warn().Err(err).Str("type", typ).Msg("unable to write the status of a new EventTypeClaim; the next sync will")
 	}
-	return nil
+	return owner, nil
 }
 
 // declaredElsewhere is whether a provider workspace other than cluster
