@@ -145,6 +145,34 @@ func (c *KeycloakConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.DurationVar(&c.NameTTL, "name-ttl", c.NameTTL, "how long member profiles are remembered for snapshots")
 }
 
+// SCIConfig is how components reach the user directory of SAP Cloud Identity
+// Services, with a system administrator that only has Read Users.
+type SCIConfig struct {
+	// URL is the tenant, https://<tenant>.accounts.ondemand.com. Empty turns it
+	// off.
+	URL string
+	// ClientIDFile and ClientSecretFile are the keys of the mounted Secret.
+	ClientIDFile     string
+	ClientSecretFile string
+	// SubjectAttribute is the IAS attribute the platform's IAS application
+	// sends as sub: userId, userUuid or email. Only with the sub claim.
+	SubjectAttribute string
+}
+
+func NewSCIConfig() SCIConfig {
+	return SCIConfig{
+		ClientIDFile:     "/var/run/secrets/sci/client_id",
+		ClientSecretFile: "/var/run/secrets/sci/client_secret",
+	}
+}
+
+func (c *SCIConfig) AddFlags(fs *pflag.FlagSet) {
+	fs.StringVar(&c.URL, "sci-url", c.URL, "SAP Cloud Identity Services tenant, https://<tenant>.accounts.ondemand.com; empty turns it off")
+	fs.StringVar(&c.ClientIDFile, "sci-client-id-file", c.ClientIDFile, "file with the client id of the system administrator that has Read Users")
+	fs.StringVar(&c.ClientSecretFile, "sci-client-secret-file", c.ClientSecretFile, "file with its client secret")
+	fs.StringVar(&c.SubjectAttribute, "subject-attribute", c.SubjectAttribute, "with --user-claim=sub, the IAS attribute the platform's application sends as subject: userId, userUuid or email")
+}
+
 type KeycloakAdapterConfig struct {
 	KeycloakConfig
 	// SkipRealms are realms that do not belong to an org.
@@ -179,6 +207,8 @@ func (c *KeycloakAdapterConfig) AddFlags(fs *pflag.FlagSet) {
 type OpenFGAAdapterConfig struct {
 	// KeycloakConfig is optional: without the secret file snapshots have no names.
 	KeycloakConfig
+	// SCI, if its URL is set, gives the names instead of Keycloak.
+	SCI        SCIConfig
 	OpenFGAURL string
 	// SkipStores are OpenFGA stores that do not belong to an org.
 	SkipStores []string
@@ -196,6 +226,7 @@ type OpenFGAAdapterConfig struct {
 func NewOpenFGAAdapterConfig() OpenFGAAdapterConfig {
 	return OpenFGAAdapterConfig{
 		KeycloakConfig: NewKeycloakConfig(),
+		SCI:            NewSCIConfig(),
 		OpenFGAURL:     "http://openfga.platform-mesh-system.svc.cluster.local:8080",
 		SkipStores:     []string{"orgs"},
 		IngressURL:     "http://eventing-ingress.platform-mesh-system.svc.cluster.local",
@@ -210,6 +241,7 @@ func NewOpenFGAAdapterConfig() OpenFGAAdapterConfig {
 
 func (c *OpenFGAAdapterConfig) AddFlags(fs *pflag.FlagSet) {
 	c.KeycloakConfig.AddFlags(fs)
+	c.SCI.AddFlags(fs)
 	fs.StringVar(&c.OpenFGAURL, "openfga-url", c.OpenFGAURL, "OpenFGA HTTP API")
 	fs.StringSliceVar(&c.SkipStores, "skip-stores", c.SkipStores, "OpenFGA stores that do not belong to an org")
 	fs.StringVar(&c.IngressURL, "ingress-url", c.IngressURL, "where to send events")
